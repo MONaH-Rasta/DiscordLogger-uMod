@@ -186,6 +186,13 @@ Simple plugin to display server events in a Discord channels using [Webhooks](ht
   "Vanish settings": {
     "WebhookURL": "",
     "Enabled?": false
+  },
+  "Deep Sea settings": {
+    "WebhookURL": "",
+    "Enabled?": true,
+    "Closing alert threshold (minutes)": 45,
+    "Closing alert interval (minutes)": 5,
+    "Fallback wipe duration (seconds)": 10800
   }
 }
 ```
@@ -278,7 +285,10 @@ Simple plugin to display server events in a Discord channels using [Webhooks](ht
   "Plugin.TimedPermissionExtended": ":timer: {time} `{0}` `{1}` timed permission `{2}` is extended to {3}",
   "Plugin.TimedPermissionGranted": ":timer: {time} `{0}` `{1}` is granted `{2}` for {3}",
   "Plugin.VanishOff": ":ghost: {time} Vanish: Disabled for `{0}`",
-  "Plugin.VanishOn": ":ghost: {time} Vanish: Enabled for `{0}`"
+  "Plugin.VanishOn": ":ghost: {time} Vanish: Enabled for `{0}`",
+  "Event.DeepSeaClosed": ":ocean: {time} Deep Sea has closed",
+  "Event.DeepSeaClosingSoon": ":warning: {time} Deep Sea closing soon - {0}",
+  "Event.DeepSeaOpened": ":ocean: {time} Deep Sea has opened"
 }
 ```
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace Oxide.Plugins
 {
-    [Info("Discord Logger", "MON@H", "2.0.20")]
+    [Info("Discord Logger", "MON@H", "2.0.21")]
     [Description("Logs events to Discord channels using webhooks")]
     public class DiscordLogger : RustPlugin
     {
@@ -20,11 +20,11 @@ namespace Oxide.Plugins
 
         [PluginReference] private readonly Plugin AntiSpam, BetterChatMute, CallHeli, PersonalHeli, UFilter;
 
-        private readonly Hash<ulong, CargoShip> _cargoShips = new();
-        private readonly List<ulong> _listBadCargoShips = new();
-        private readonly List<ulong> _listSupplyDrops = new();
-        private readonly Queue<QueuedMessage> _queue = new();
-        private readonly StringBuilder _sb = new();
+        private readonly Hash<ulong, CargoShip> _cargoShips = new Hash<ulong, CargoShip>();
+        private readonly List<ulong> _listBadCargoShips = new List<ulong>();
+        private readonly List<ulong> _listSupplyDrops = new List<ulong>();
+        private readonly Queue<QueuedMessage> _queue = new Queue<QueuedMessage>();
+        private readonly StringBuilder _sb = new StringBuilder();
 
         private EventSettings _eventSettings;
         private int _retryCount = 0;
@@ -35,19 +35,20 @@ namespace Oxide.Plugins
         private string[] _profanities;
         private Timer _timerQueue;
         private Timer _timerQueueCooldown;
+        private readonly List<Timer> _deepSeaWarningTimers = new List<Timer>();
+        private bool _deepSeaCloseLogged;
+        private bool _deepSeaOpenLogged;
         private ulong _entityID;
         private Vector3 _locationLargeOilRig;
         private Vector3 _locationOilRig;
 
-        private readonly List<Regex> _regexTags = new()
-
+        private readonly List<Regex> _regexTags = new List<Regex>
         {
-            new("<color=.+?>", RegexOptions.Compiled),
-            new("<size=.+?>", RegexOptions.Compiled)
+            new Regex("<color=.+?>", RegexOptions.Compiled),
+            new Regex("<size=.+?>", RegexOptions.Compiled)
         };
 
-        private readonly List<string> _tags = new()
-
+        private readonly List<string> _tags = new List<string>
         {
             "</color>",
             "</size>",
@@ -89,7 +90,17 @@ namespace Oxide.Plugins
 
         private void Unload()
         {
+            ClearDeepSeaWarningTimers();
             Application.logMessageReceivedThreaded -= HandleLog;
+        }
+
+        private void ClearDeepSeaWarningTimers()
+        {
+            foreach (var t in _deepSeaWarningTimers)
+            {
+                try { t.Destroy(); } catch { }
+            }
+            _deepSeaWarningTimers.Clear();
         }
 
         private void OnServerInitialized(bool isStartup)
@@ -129,131 +140,159 @@ namespace Oxide.Plugins
         private class ConfigData
         {
             [JsonProperty(PropertyName = "Global settings")]
-            public GlobalSettings GlobalSettings = new();
+            public GlobalSettings GlobalSettings = new GlobalSettings();
 
             [JsonProperty(PropertyName = "Admin Hammer settings")]
-            public EventSettings AdminHammerSettings = new();
+            public EventSettings AdminHammerSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Admin Radar settings")]
-            public EventSettings AdminRadarSettings = new();
+            public EventSettings AdminRadarSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Bradley settings")]
-            public EventSettings BradleySettings = new();
+            public EventSettings BradleySettings = new EventSettings();
 
+			[JsonProperty(PropertyName = "MapMarkerExplosion settings")]
+            public EventSettings MapMarkerExplosionSettings = new EventSettings();
+			
             [JsonProperty(PropertyName = "Cargo Ship settings")]
-            public EventSettings CargoShipSettings = new();
+            public EventSettings CargoShipSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Cargo Plane settings")]
-            public EventSettings CargoPlaneSettings = new();
+            public EventSettings CargoPlaneSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Chat settings")]
-            public EventSettings ChatSettings = new();
+            public EventSettings ChatSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Chat (Team) settings")]
-            public EventSettings ChatTeamSettings = new();
+            public EventSettings ChatTeamSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "CH47 Helicopter settings")]
-            public EventSettings ChinookSettings = new();
+            public EventSettings ChinookSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Christmas settings")]
-            public EventSettings ChristmasSettings = new();
+            public EventSettings ChristmasSettings = new EventSettings();
+
+			[JsonProperty(PropertyName = "Minicopter settings")]
+            public EventSettings MinicopterSettings = new EventSettings();
+
 
             [JsonProperty(PropertyName = "Clan settings")]
-            public EventSettings ClanSettings = new();
+            public EventSettings ClanSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Dangerous Treasures settings")]
-            public EventSettings DangerousTreasuresSettings = new();
+            public EventSettings DangerousTreasuresSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Duel settings")]
-            public EventSettings DuelSettings = new();
+            public EventSettings DuelSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Godmode settings")]
-            public EventSettings GodmodeSettings = new();
+            public EventSettings GodmodeSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Easter settings")]
-            public EventSettings EasterSettings = new();
+            public EventSettings EasterSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Error settings")]
-            public EventSettings ErrorSettings = new();
+            public EventSettings ErrorSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Hackable Locked Crate settings")]
-            public EventSettings LockedCrateSettings = new();
+            public EventSettings LockedCrateSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Halloween settings")]
-            public EventSettings HalloweenSettings = new();
+            public EventSettings HalloweenSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Helicopter settings")]
-            public EventSettings HelicopterSettings = new();
+            public EventSettings HelicopterSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "NTeleportation settings")]
-            public EventSettings NTeleportationSettings = new();
+            public EventSettings NTeleportationSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Permissions settings")]
-            public EventSettings PermissionsSettings = new();
+            public EventSettings PermissionsSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Player death settings")]
-            public EventSettings PlayerDeathSettings = new();
+            public EventSettings PlayerDeathSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Player DeathNotes settings")]
-            public EventSettings PlayerDeathNotesSettings = new();
+            public EventSettings PlayerDeathNotesSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Player connect advanced info settings")]
-            public EventSettings PlayerConnectedInfoSettings = new();
+            public EventSettings PlayerConnectedInfoSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Player connect settings")]
-            public EventSettings PlayerConnectedSettings = new();
+            public EventSettings PlayerConnectedSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Player disconnect settings")]
-            public EventSettings PlayerDisconnectedSettings = new();
+            public EventSettings PlayerDisconnectedSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Player Respawned settings")]
-            public EventSettings PlayerRespawnedSettings = new();
+            public EventSettings PlayerRespawnedSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Private Messages settings")]
-            public EventSettings PrivateMessagesSettings = new();
+            public EventSettings PrivateMessagesSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Raidable Bases settings")]
-            public EventSettings RaidableBasesSettings = new();
+            public EventSettings RaidableBasesSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Rcon command settings")]
-            public EventSettings RconCommandSettings = new();
+            public EventSettings RconCommandSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Rcon connection settings")]
-            public EventSettings RconConnectionSettings = new();
+            public EventSettings RconConnectionSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Rust Kits settings")]
-            public EventSettings RustKitsSettings = new();
+            public EventSettings RustKitsSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "SantaSleigh settings")]
-            public EventSettings SantaSleighSettings = new();
+            public EventSettings SantaSleighSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Server messages settings")]
-            public EventSettings ServerMessagesSettings = new();
+            public EventSettings ServerMessagesSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Server state settings")]
-            public EventSettings ServerStateSettings = new();
+            public EventSettings ServerStateSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Supply Drop settings")]
-            public EventSettings SupplyDropSettings = new();
+            public EventSettings SupplyDropSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Teams settings")]
-            public EventSettings TeamsSettings = new();
+            public EventSettings TeamsSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "User Banned settings")]
-            public EventSettings UserBannedSettings = new();
+            public EventSettings UserBannedSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "User Kicked settings")]
-            public EventSettings UserKickedSettings = new();
+            public EventSettings UserKickedSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "User Muted settings")]
-            public EventSettings UserMutedSettings = new();
+            public EventSettings UserMutedSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "User Name Updated settings")]
-            public EventSettings UserNameUpdateSettings = new();
+            public EventSettings UserNameUpdateSettings = new EventSettings();
 
             [JsonProperty(PropertyName = "Vanish settings")]
-            public EventSettings VanishSettings = new();
+            public EventSettings VanishSettings = new EventSettings();
+
+            [JsonProperty(PropertyName = "Deep Sea settings")]
+            public DeepSeaSettings DeepSeaSettings = new DeepSeaSettings();
         }
+        private class DeepSeaSettings
+        {
+            [JsonProperty(PropertyName = "WebhookURL")]
+            public string WebhookURL = "";
+
+            [JsonProperty(PropertyName = "Enabled?")]
+            public bool Enabled = true;
+
+            [JsonProperty(PropertyName = "Closing alert threshold (minutes)")]
+            public int ClosingAlertThresholdMinutes = 45;
+
+            [JsonProperty(PropertyName = "Closing alert interval (minutes)")]
+            public int ClosingAlertIntervalMinutes = 5;
+
+            [JsonProperty(PropertyName = "Fallback wipe duration (seconds)")]
+            public int FallbackWipeDurationSeconds = 10800;
+        }
+
 
         private class GlobalSettings
         {
@@ -285,7 +324,7 @@ namespace Oxide.Plugins
             public string DefaultWebhookURL = string.Empty;
 
             [JsonProperty(PropertyName = "RCON command blacklist", ObjectCreationHandling = ObjectCreationHandling.Replace)]
-            public List<string> RCONCommandBlacklist = new()
+            public List<string> RCONCommandBlacklist = new List<string>()
             {
                 "playerlist",
                 "status"
@@ -312,6 +351,10 @@ namespace Oxide.Plugins
                     LoadDefaultConfig();
                     SaveConfig();
                 }
+                else
+                {
+                    SaveConfig();
+                }
             }
             catch
             {
@@ -324,7 +367,7 @@ namespace Oxide.Plugins
         protected override void LoadDefaultConfig()
         {
             PrintWarning("Creating a new configuration file");
-            _configData = new();
+            _configData = new ConfigData();
         }
 
         protected override void SaveConfig() => Config.WriteObject(_configData);
@@ -352,11 +395,15 @@ namespace Oxide.Plugins
             {
                 private const string Base = nameof(Event) + ".";
                 public const string Bradley = Base + nameof(Bradley);
+                public const string Hackable = Base + nameof(Hackable);
+                public const string Excavator = Base + nameof(Excavator);
+                public const string MapMarkerExplosion = Base + nameof(MapMarkerExplosion);
                 public const string CargoPlane = Base + nameof(CargoPlane);
                 public const string CargoShip = Base + nameof(CargoShip);
                 public const string Chat = Base + nameof(Chat);
                 public const string ChatTeam = Base + nameof(ChatTeam);
                 public const string Chinook = Base + nameof(Chinook);
+                public const string Minicopter = Base + nameof(Minicopter);
                 public const string Christmas = Base + nameof(Christmas);
                 public const string Death = Base + nameof(Death);
                 public const string Easter = Base + nameof(Easter);
@@ -386,6 +433,9 @@ namespace Oxide.Plugins
                 public const string UserNameUpdated = Base + nameof(UserNameUpdated);
                 public const string UserUnbanned = Base + nameof(UserUnbanned);
                 public const string UserUnmuted = Base + nameof(UserUnmuted);
+                public const string DeepSeaOpened = Base + nameof(DeepSeaOpened);
+                public const string DeepSeaClosingSoon = Base + nameof(DeepSeaClosingSoon);
+                public const string DeepSeaClosed = Base + nameof(DeepSeaClosed);
             }
 
             public static class Permission
@@ -456,14 +506,18 @@ namespace Oxide.Plugins
 
         protected override void LoadDefaultMessages()
         {
-            lang.RegisterMessages(new()
+            lang.RegisterMessages(new Dictionary<string, string>
             {
-                [LangKeys.Event.Bradley] = ":dagger: {time} Bradley spawned `{0}`",
+                [LangKeys.Event.Bradley] = "<:tank:1223781366399766548> {time} Bradley spawned `{0}`",
+                [LangKeys.Event.Hackable] = ":computer: {time} Crate activated `{0}`",
+                [LangKeys.Event.Excavator] = "<:excavator:1223781690556551278> {time} Excavator activated `{0}`",
+                [LangKeys.Event.MapMarkerExplosion] = ":fire: {time} there was an Explosion `{0}`",
                 [LangKeys.Event.CargoPlane] = ":airplane: {time} Cargo Plane incoming `{0}`",
                 [LangKeys.Event.CargoShip] = ":ship: {time} Cargo Ship incoming `{0}`",
                 [LangKeys.Event.Chat] = ":speech_left: {time} **{0}**: {1}",
                 [LangKeys.Event.ChatTeam] = ":busts_in_silhouette: {time} **{0}**: {1}",
-                [LangKeys.Event.Chinook] = ":helicopter: {time} Chinook 47 incoming `{0}`",
+                [LangKeys.Event.Chinook] = "<:chinook:1223781427406049424> {time} Chinook 47 incoming `{0}`",
+                [LangKeys.Event.Minicopter] = ":helicopter: {time} Minicopter spawned `{0}`",
                 [LangKeys.Event.Christmas] = ":christmas_tree: {time} Christmas event started",
                 [LangKeys.Event.Death] = ":skull: {time} `{0}` died",
                 [LangKeys.Event.Easter] = ":egg: {time} Easter event started",
@@ -471,7 +525,7 @@ namespace Oxide.Plugins
                 [LangKeys.Event.Error] = ":octagonal_sign: {time}\n{0}",
                 [LangKeys.Event.Halloween] = ":jack_o_lantern: {time} Halloween event started",
                 [LangKeys.Event.HalloweenWinner] = ":jack_o_lantern: {time} Halloween event ended. The winner is `{0}`",
-                [LangKeys.Event.Helicopter] = ":dagger: {time} Helicopter incoming `{0}`",
+                [LangKeys.Event.Helicopter] = "<:patrol:1273383572727922812> {time} Patrol Helicopter incoming `{0}`",
                 [LangKeys.Event.Initialized] = ":ballot_box_with_check: {time} Server is online again!",
                 [LangKeys.Event.LockedCrate] = ":package: {time} Codelocked crate is here `{0}`",
                 [LangKeys.Event.PlayerConnected] = ":white_check_mark: {time} {0} connected",
@@ -484,15 +538,18 @@ namespace Oxide.Plugins
                 [LangKeys.Event.SantaSleigh] = ":santa: {time} SantaSleigh Event started",
                 [LangKeys.Event.ServerMessage] = ":desktop: {time} `{0}`",
                 [LangKeys.Event.Shutdown] = ":stop_sign: {time} Server is shutting down!",
-                [LangKeys.Event.SupplyDrop] = ":parachute: {time} SupplyDrop incoming at `{0}`",
-                [LangKeys.Event.SupplyDropLanded] = ":gift: {time} SupplyDrop landed at `{0}`",
-                [LangKeys.Event.SupplySignal] = ":firecracker: {time} SupplySignal was thrown by `{0}` at `{1}`",
+                [LangKeys.Event.SupplyDrop] = ":parachute: {time} SupplyDrop incoming",
+                [LangKeys.Event.SupplyDropLanded] = ":gift: {time} SupplyDrop landed",
+                [LangKeys.Event.SupplySignal] = ":parachute: {time} SupplySignal was thrown by",
                 [LangKeys.Event.UserBanned] = ":no_entry: {time} Player `{0}` SteamID: `{1}` IP: `{2}` was banned: `{3}`",
                 [LangKeys.Event.UserKicked] = ":hiking_boot: {time} Player `{0}` SteamID: `{1}` was kicked: `{2}`",
                 [LangKeys.Event.UserMuted] = ":mute: {time} `{0}` was muted by `{1}` for `{2}` (`{3}`)",
                 [LangKeys.Event.UserNameUpdated] = ":label: {time} `{0}` changed name to `{1}` SteamID: `{2}`",
                 [LangKeys.Event.UserUnbanned] = ":ok: {time} Player `{0}` SteamID: `{1}` IP: `{2}` was unbanned",
                 [LangKeys.Event.UserUnmuted] = ":speaker: {time} `{0}` was unmuted `{1}`",
+                [LangKeys.Event.DeepSeaOpened] = ":ocean: {time} Deep Sea has opened",
+                [LangKeys.Event.DeepSeaClosingSoon] = ":warning: {time} Deep Sea closing soon - {0}",
+                [LangKeys.Event.DeepSeaClosed] = ":ocean: {time} Deep Sea has closed",
                 [LangKeys.Format.CargoShip] = "Cargo Ship",
                 [LangKeys.Format.Created] = "created",
                 [LangKeys.Format.Day] = "day",
@@ -549,7 +606,23 @@ namespace Oxide.Plugins
         #endregion Localization
 
         #region Events Hooks
-
+private void CanHackCrate(BasePlayer player, HackableLockedCrate crate)
+        {
+			 if (crate == null || crate.OwnerID.IsSteamId())
+            {
+                return; 
+            }
+			 DiscordSendMessage(Lang(LangKeys.Event.Hackable, null, GetHackableLockedCratePosition(crate.transform.position)), _configData.MapMarkerExplosionSettings.WebhookURL);
+		}
+		void OnExcavatorResourceSet(ExcavatorArm arm, string resourceName, BasePlayer player)
+        {
+            if (arm == null || arm.IsOn()) return;
+            NextTick(() =>
+            {
+                if (player == null || arm == null || arm.IsDestroyed || !arm.IsOn()) return;
+               DiscordSendMessage(Lang(LangKeys.Event.Excavator, null,GetGridPosition(player.transform.position)), _configData.MapMarkerExplosionSettings.WebhookURL);
+            });
+        }
         private void OnAdminHammerEnabled(BasePlayer player)
         {
             LogToConsole($"AdminHammer enabled by {player.UserIDString} {player.displayName}");
@@ -639,6 +712,8 @@ namespace Oxide.Plugins
         }
 
         private void OnEntitySpawned(BradleyAPC entity) => HandleEntity(entity);
+        private void OnEntitySpawned(MapMarkerExplosion entity) => HandleEntity(entity);
+        private void OnEntitySpawned(Minicopter entity) => HandleEntity(entity);
 
         private void OnEntitySpawned(CargoPlane entity) => HandleEntity(entity);
 
@@ -656,23 +731,13 @@ namespace Oxide.Plugins
 
         private void OnEntitySpawned(XMasRefill entity) => HandleEntity(entity);
 
-        private void OnEntityDeath(BasePlayer player, HitInfo info)
+
+		private void OnEntityKill(BradleyAPC bradley)
         {
-            if (!player.IsValid() || info == null)
-            {
-                return;
-            }
-
-            if (_configData.GlobalSettings.HideNPC && (player.IsNpc || !player.userID.IsSteamId()))
-            {
-                return;
-            }
-
-            LogToConsole($"{player.displayName} died.");
-
-            DiscordSendMessage(Lang(LangKeys.Event.Death, null, ReplaceChars(player.displayName)), _configData.PlayerDeathSettings.WebhookURL);
+           
+               LogToConsole($"Bradley died.");
+            
         }
-
         private void OnEntityKill(EggHuntEvent entity)
         {
             if (!entity.IsValid())
@@ -680,7 +745,7 @@ namespace Oxide.Plugins
                 return;
             }
 
-            List<EggHuntEvent.EggHunter> topHunters = Facepunch.Pool.Get<List<EggHuntEvent.EggHunter>>();
+           List<EggHuntEvent.EggHunter> topHunters = new List<EggHuntEvent.EggHunter>();
             foreach (KeyValuePair<ulong, EggHuntEvent.EggHunter> eggHunter in entity._eggHunters)
             {
                 topHunters.Add(eggHunter.Value);
@@ -688,7 +753,7 @@ namespace Oxide.Plugins
 
             topHunters.Sort((EggHuntEvent.EggHunter a, EggHuntEvent.EggHunter b) => b.numEggs.CompareTo(a.numEggs));
 
-            string winner;
+ string winner;
             if (topHunters.Count > 0)
             {
                 winner = ReplaceChars(topHunters[0].displayName);
@@ -698,7 +763,8 @@ namespace Oxide.Plugins
                 winner = "No winner";
             }
 
-            Facepunch.Pool.FreeUnmanaged(ref topHunters);
+            
+
 
             bool isHalloween = entity is HalloweenHunt;
             if (isHalloween)
@@ -832,7 +898,7 @@ namespace Oxide.Plugins
 
                 foreach (string profanity in _profanities)
                 {
-                    _sb.Replace(profanity, new('＊', profanity.Length));
+                    _sb.Replace(profanity, new string('＊', profanity.Length));
                 }
 
                 message = _sb.ToString();
@@ -1197,6 +1263,134 @@ namespace Oxide.Plugins
 
         #endregion
 
+
+        private void OnDeepSeaOpened(DeepSeaManager deepSeaManager)
+        {
+            HandleDeepSeaOpened();
+        }
+
+        private void OnDeepSeaOpen(DeepSeaManager deepSeaManager)
+        {
+            HandleDeepSeaOpened();
+        }
+
+        private void HandleDeepSeaOpened()
+        {
+            var settings = _configData.DeepSeaSettings;
+
+            if (!settings.Enabled)
+            {
+                ClearDeepSeaWarningTimers();
+                return;
+            }
+
+            if (_deepSeaOpenLogged) return;
+
+            ClearDeepSeaWarningTimers();
+
+            _deepSeaOpenLogged = true;
+            _deepSeaCloseLogged = false;
+
+            DiscordSendMessage(Lang(LangKeys.Event.DeepSeaOpened), settings.WebhookURL);
+
+            // Determine total duration: prefer runtime value, fall back to config
+            int totalSeconds = 0;
+            try
+            {
+                object duration = null;
+                Type deepSeaType = null;
+
+                foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    deepSeaType = assembly.GetType("ConVar.DeepSea") ?? assembly.GetType("DeepSea");
+                    if (deepSeaType != null)
+                    {
+                        break;
+                    }
+                }
+
+                if (deepSeaType != null)
+                {
+                    var prop = deepSeaType.GetProperty("wipeDuration", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    if (prop != null)
+                    {
+                        duration = prop.GetValue(null);
+                    }
+
+                    var field = deepSeaType.GetField("wipeDuration", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                    if (duration == null && field != null)
+                    {
+                        duration = field.GetValue(null);
+                    }
+                }
+
+                if (duration is IConvertible)
+                {
+                    double seconds = Convert.ToDouble(duration);
+                    if (seconds > 0)
+                    {
+                        totalSeconds = (int)seconds;
+                    }
+                }
+            }
+            catch
+            {
+                // Reflection failed, use fallback below.
+            }
+
+            if (totalSeconds <= 0)
+            {
+                totalSeconds = settings.FallbackWipeDurationSeconds;
+            }
+
+            if (totalSeconds <= 0)
+            {
+                totalSeconds = 10800;
+            }
+
+            // Sanitize threshold and interval
+            int thresholdMinutes = Math.Max(1, settings.ClosingAlertThresholdMinutes);
+            int intervalMinutes = Math.Max(1, settings.ClosingAlertIntervalMinutes);
+
+            for (int remainingMinutes = thresholdMinutes; remainingMinutes > 0; remainingMinutes -= intervalMinutes)
+            {
+                int secondsUntilWarning = totalSeconds - (remainingMinutes * 60);
+                if (secondsUntilWarning <= 0) continue;
+
+                int delaySeconds = Math.Max(1, secondsUntilWarning);
+                string remainingTime = remainingMinutes == 1 ? "1 minute remaining" : $"{remainingMinutes} minutes remaining";
+                var t = timer.Once(delaySeconds, () =>
+                {
+                    DiscordSendMessage(Lang(LangKeys.Event.DeepSeaClosingSoon, null, remainingTime), settings.WebhookURL);
+                });
+                _deepSeaWarningTimers.Add(t);
+            }
+        }
+
+        private void OnDeepSeaClosed(DeepSeaManager deepSeaManager)
+        {
+            HandleDeepSeaClosed();
+        }
+
+        private void OnDeepSeaClose(DeepSeaManager deepSeaManager)
+        {
+            HandleDeepSeaClosed();
+        }
+
+        private void HandleDeepSeaClosed()
+        {
+            var settings = _configData.DeepSeaSettings;
+            ClearDeepSeaWarningTimers();
+
+            if (!settings.Enabled) return;
+            if (_deepSeaCloseLogged) return;
+
+            _deepSeaCloseLogged = true;
+            _deepSeaOpenLogged = false;
+
+            DiscordSendMessage(Lang(LangKeys.Event.DeepSeaClosed), settings.WebhookURL);
+        }
+
         #endregion Events Hooks
 
         #region Core Methods
@@ -1232,7 +1426,7 @@ namespace Oxide.Plugins
 
                     _timerQueueCooldown = timer.Once(timeout, () =>
                     {
-                        DiscordSendMessage(_queuedMessage.WebhookUrl, new(_queuedMessage.Message));
+                        DiscordSendMessage(_queuedMessage.WebhookUrl, new DiscordMessage(_queuedMessage.Message));
 
                         QueueCooldownDisable();
 
@@ -1251,7 +1445,7 @@ namespace Oxide.Plugins
 
                 if (_queuedMessage.Message.Length > 1990)
                 {
-                    _queuedMessage.Message = $"{_queuedMessage.Message[..1990]}\n```";
+                    _queuedMessage.Message = $"{_queuedMessage.Message.Substring(0, 1990)}\n```";
                 }
 
                 _sb.AppendLine(_queuedMessage.Message);
@@ -1272,7 +1466,7 @@ namespace Oxide.Plugins
 
                 _queuedMessage.Message = _sb.ToString();
 
-                DiscordSendMessage(_queuedMessage.WebhookUrl, new(_queuedMessage.Message));
+                DiscordSendMessage(_queuedMessage.WebhookUrl, new DiscordMessage(_queuedMessage.Message));
 
                 _timerQueue = timer.Once(_configData.GlobalSettings.QueueInterval, () => {
                     _timerQueue?.Destroy();
@@ -1303,11 +1497,24 @@ namespace Oxide.Plugins
                 _langKey = LangKeys.Event.Helicopter;
                 _eventSettings = _configData.HelicopterSettings;
             }
+			else if (baseEntity is MapMarkerExplosion)
+            {
+                _langKey = LangKeys.Event.MapMarkerExplosion;
+                _eventSettings = _configData.MapMarkerExplosionSettings;
+                LogToConsole($"MapMarkerExplosion spawned at {GetGridPosition(position)}");
+            }
+			
             else if (baseEntity is BradleyAPC)
             {
                 _langKey = LangKeys.Event.Bradley;
                 _eventSettings = _configData.BradleySettings;
                 LogToConsole($"BradleyAPC spawned at {GetGridPosition(position)}");
+            }
+			else if (baseEntity is PlayerHelicopter)
+            {
+                _langKey = LangKeys.Event.Minicopter;
+                _eventSettings = _configData.MinicopterSettings;
+                LogToConsole($"Minicopter spawned at {GetGridPosition(position)}");
             }
             else if (baseEntity is CargoPlane)
             {
@@ -1334,6 +1541,7 @@ namespace Oxide.Plugins
                 _eventSettings = _configData.ChinookSettings;
                 LogToConsole($"CH47Helicopter spawned at {GetGridPosition(position)}");
             }
+			
             else if (baseEntity is HalloweenHunt)
             {
                 _langKey = LangKeys.Event.Halloween;
@@ -1673,7 +1881,7 @@ namespace Oxide.Plugins
                 return;
             }
 
-            _queue.Enqueue(new() {
+            _queue.Enqueue(new QueuedMessage() {
                 Message = message,
                 WebhookUrl = webhookUrl
             });
@@ -1699,7 +1907,6 @@ namespace Oxide.Plugins
             Unsubscribe(nameof(OnDangerousEventStarted));
             Unsubscribe(nameof(OnDeathNotice));
             Unsubscribe(nameof(OnDuelistDefeated));
-            Unsubscribe(nameof(OnEntityDeath));
             Unsubscribe(nameof(OnEntityKill));
             Unsubscribe(nameof(OnEntitySpawned));
             Unsubscribe(nameof(OnExplosiveDropped));
@@ -1744,6 +1951,11 @@ namespace Oxide.Plugins
             Unsubscribe(nameof(OnUserUnbanned));
             Unsubscribe(nameof(OnVanishDisappear));
             Unsubscribe(nameof(OnVanishReappear));
+            ClearDeepSeaWarningTimers();
+            Unsubscribe(nameof(OnDeepSeaOpen));
+            Unsubscribe(nameof(OnDeepSeaClose));
+            Unsubscribe(nameof(OnDeepSeaOpened));
+            Unsubscribe(nameof(OnDeepSeaClosed));
         }
 
         public void SubscribeHooks()
@@ -1784,10 +1996,7 @@ namespace Oxide.Plugins
                 Subscribe(nameof(OnDuelistDefeated));
             }
 
-            if (_configData.PlayerDeathSettings.Enabled)
-            {
-                Subscribe(nameof(OnEntityDeath));
-            }
+           
 
             if (_configData.EasterSettings.Enabled
              || _configData.HalloweenSettings.Enabled
@@ -1798,6 +2007,7 @@ namespace Oxide.Plugins
 
             if (_configData.BradleySettings.Enabled
              || _configData.CargoPlaneSettings.Enabled
+             || _configData.MapMarkerExplosionSettings.Enabled
              || _configData.CargoShipSettings.Enabled
              || _configData.ChinookSettings.Enabled
              || _configData.ChristmasSettings.Enabled
@@ -1806,6 +2016,7 @@ namespace Oxide.Plugins
              || _configData.HelicopterSettings.Enabled
              || _configData.LockedCrateSettings.Enabled
              || _configData.SantaSleighSettings.Enabled
+             || _configData.MinicopterSettings.Enabled
              || _configData.SupplyDropSettings.Enabled)
             {
                 Subscribe(nameof(OnEntitySpawned));
@@ -1924,6 +2135,14 @@ namespace Oxide.Plugins
                 Subscribe(nameof(OnVanishReappear));
             }
 
+            if (_configData.DeepSeaSettings.Enabled)
+            {
+                Subscribe(nameof(OnDeepSeaOpen));
+                Subscribe(nameof(OnDeepSeaClose));
+                Subscribe(nameof(OnDeepSeaOpened));
+                Subscribe(nameof(OnDeepSeaClosed));
+            }
+
             if (_configData.ErrorSettings.Enabled)
             {
                 Application.logMessageReceivedThreaded += HandleLog;
@@ -2025,7 +2244,7 @@ namespace Oxide.Plugins
         /// <summary>
         /// Headers when sending an embeded message
         /// </summary>
-        private readonly Dictionary<string, string> _headers = new()
+        private readonly Dictionary<string, string> _headers = new Dictionary<string, string>()
         {
             {"Content-Type", "application/json"}
         };
